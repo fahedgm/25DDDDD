@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Plain colour only. Do NOT put @mipmap/ic_launcher inside a <bitmap> here:
+     on API 26+ that name resolves to the adaptive-icon XML, which cannot be
+     inflated as a bitmap, and the app crashes before onCreate ever runs.
+     The logo is shown by the web splash a moment later anyway. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/ground" />
+</layer-list>

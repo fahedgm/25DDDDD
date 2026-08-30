@@ -1,0 +1,101 @@
+plugins { id 'com.android.application' }
+
+// Release signing is driven by environment variables so the keystore never
+// has to live in the repo. GitHub Actions supplies them from repo Secrets.
+// With no variables set, the release build simply isn't configured for
+// signing and only the debug APK is produced.
+def storeFileEnv = System.getenv("SIGNING_STORE_FILE")
+def hasSigning = storeFileEnv != null && !storeFileEnv.isEmpty() && file(storeFileEnv).exists()
+
+android {
+    namespace 'com.studio25d.app'
+    compileSdk 35
+
+    defaultConfig {
+        // ---------------------------------------------------------------
+        // CHANGE THIS if you already published a TWA/PWABuilder app to Play:
+        // it must match that listing's package ID, or Play treats this as a
+        // completely different app.
+        applicationId "com.studio25d.app"
+        // ---------------------------------------------------------------
+        minSdk 29
+        targetSdk 35
+        versionCode 1
+        versionName "1.0"
+    }
+
+    if (hasSigning) {
+        signingConfigs {
+            release {
+                storeFile file(storeFileEnv)
+                storePassword System.getenv("SIGNING_STORE_PASSWORD")
+                keyAlias System.getenv("SIGNING_KEY_ALIAS")
+                keyPassword System.getenv("SIGNING_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false        // a WebView shell; nothing worth shrinking
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (hasSigning) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    // The bundled .wasm and .onnx must NOT be compressed inside the APK, or
+    // they can't be read straight from assets and load far more slowly.
+    androidResources {
+        noCompress += ['wasm', 'onnx']
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    // Fail the build early with a clear message if the big assets are missing,
+    // rather than shipping an APK whose AI silently doesn't work.
+    tasks.register('checkAssets') {
+        doLast {
+            def m = file("src/main/assets/www/models/onnx-community/depth-anything-v2-small/onnx/model_quantized.onnx")
+            def w = file("src/main/assets/www/vendor/transformers/ort-wasm-simd-threaded.jsep.wasm")
+            if (!m.exists() || m.length() < 1000000) {
+                throw new GradleException("Depth model missing or truncated. Run ./scripts/fetch-assets.sh first.")
+            }
+            if (!w.exists() || w.length() < 1000000) {
+                throw new GradleException("onnxruntime wasm missing or truncated. Run ./scripts/fetch-assets.sh first.")
+            }
+            def t = file("src/main/assets/www/vendor/three.min.js")
+            if (!t.exists() || t.length() < 100000) {
+                throw new GradleException("three.min.js missing. Without it every scene fails with 'THREE is not defined'. Run ./scripts/fetch-assets.sh first.")
+            }
+            println "Assets OK: model ${m.length()} bytes, wasm ${w.length()} bytes, three ${t.length()} bytes"
+        }
+    }
+    afterEvaluate {
+        tasks.matching { it.name.startsWith('assemble') || it.name.startsWith('bundle') }
+             .configureEach { dependsOn 'checkAssets' }
+    }
+}
+
+// appcompat and webkit drag in different Kotlin stdlib versions. Since Kotlin
+// 1.8 the jdk7/jdk8 artifacts were merged into kotlin-stdlib itself, so an old
+// jdk7/jdk8 alongside a new stdlib means the same classes appear twice and the
+// build fails with "Duplicate class kotlin.*". Pinning all three to one
+// version resolves it — the jdk7/jdk8 jars then become empty shims.
+configurations.configureEach {
+    resolutionStrategy {
+        force 'org.jetbrains.kotlin:kotlin-stdlib:1.9.24'
+        force 'org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.9.24'
+        force 'org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.9.24'
+    }
+}
+
+dependencies {
+    implementation platform('org.jetbrains.kotlin:kotlin-bom:1.9.24')
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'androidx.webkit:webkit:1.11.0'
+}
